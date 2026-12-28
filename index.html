@@ -812,9 +812,9 @@
           <h1>Bitcoin Spot Ticker &amp; Global Fiat Matrix</h1>
         </div>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
-          <button type="button" class="btn btn-accent2 mono" id="toggle-sim-btn" onclick="toggleSimulation()">● Live Sim: ON</button>
-          <button type="button" class="btn mono" onclick="manualTick()">Pulse Update</button>
-        </div>
+        <button type="button" class="btn btn-accent2 mono" id="toggle-sim-btn" onclick="toggleSimulation()">● Live Feed: ON</button>
+        <button type="button" class="btn mono" onclick="fetchLivePrices()">Refresh Live Prices</button>
+      </div>
       </div>
 
       <div class="card card-accent">
@@ -1031,8 +1031,9 @@
        STATE & CONFIGURATION
        ===================================================================== */
     let currentTheme = 'dark';
-    let simActive = true;
-    let simTimer = null;
+    let liveFeedActive = true;
+    let liveTimer = null;
+    let liveConnected = false;
     let storedApiKey = '';
     let selectedGeminiModel = 'gemini-3.8-flash';
     let essayMode = 'heuristic';
@@ -1045,14 +1046,14 @@
     const sparkHistory = [94100, 94380, 94210, 94690, 94950, 94780, 95120, 95310, 95040, 95290, 95580, 95420];
 
     const CURRENCIES = [
-      { code: 'USD', symbol: '$', rate: 1.0, label: 'US Dollar' },
-      { code: 'CAD', symbol: 'C$', rate: 1.39, label: 'Canadian Dollar' },
-      { code: 'EUR', symbol: '€', rate: 0.92, label: 'Euro' },
-      { code: 'GBP', symbol: '£', rate: 0.79, label: 'British Pound' },
-      { code: 'JPY', symbol: '¥', rate: 151.4, label: 'Japanese Yen', decimals: 0 },
-      { code: 'AUD', symbol: 'A$', rate: 1.53, label: 'Australian Dollar' },
-      { code: 'CHF', symbol: 'CHF ', rate: 0.88, label: 'Swiss Franc' },
-      { code: 'CNY', symbol: '¥', rate: 7.24, label: 'Chinese Yuan' }
+      { code: 'USD', api: 'usd', symbol: '$', rate: 1.0, price: 95420.0, label: 'US Dollar' },
+      { code: 'CAD', api: 'cad', symbol: 'C$', rate: 1.39, price: 132633.8, label: 'Canadian Dollar' },
+      { code: 'EUR', api: 'eur', symbol: '€', rate: 0.92, price: 87786.4, label: 'Euro' },
+      { code: 'GBP', api: 'gbp', symbol: '£', rate: 0.79, price: 75381.8, label: 'British Pound' },
+      { code: 'JPY', api: 'jpy', symbol: '¥', rate: 151.4, price: 14446588, label: 'Japanese Yen', decimals: 0 },
+      { code: 'AUD', api: 'aud', symbol: 'A$', rate: 1.53, price: 145992.6, label: 'Australian Dollar' },
+      { code: 'CHF', api: 'chf', symbol: 'CHF ', rate: 0.88, price: 83969.6, label: 'Swiss Franc' },
+      { code: 'CNY', api: 'cny', symbol: '¥', rate: 7.24, price: 690840.8, label: 'Chinese Yuan' }
     ];
 
     /* Map Pan/Zoom State */
@@ -1231,29 +1232,73 @@
             <span>BTC / ${c.code}</span>
             <span>${c.label}</span>
           </div>
-          <div class="currency-val mono">${formatMoney(btcUsd * c.rate, c.symbol, c.decimals ?? 2)}</div>
+          <div class="currency-val mono">${formatMoney(c.price, c.symbol, c.decimals ?? 2)}</div>
         </div>
       `).join('');
 
       // Inline SVG Sparkline
+      const minP = Math.min(...sparkHistory);
+      const maxP = Math.max(...sparkHistory);
+      const range = Math.max(1, maxP - minP);
       const w = 360;
       const h = 82;
       const pad = 6;
-      const min = Math.min(...sparkHistory);
-      const max = Math.max(...sparkHistory);
-      const range = Math.max(1, max - min);
-      const pts = sparkHistory.map((v, i) => {
-        const x = (i / (sparkHistory.length - 1)) * w;
-        const y = h - pad - ((v - min) / range) * (h - pad * 2);
+      const pts = sparkHistory.map((val, idx) => {
+        const x = (idx / Math.max(1, sparkHistory.length - 1)) * w;
+        const y = h - pad - ((val - minP) / range) * (h - pad * 2);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       });
-
       const linePath = 'M ' + pts.join(' L ');
       const areaPath = `${linePath} L ${w},${h} L 0,${h} Z`;
-      const svgEl = document.getElementById('sparkline-svg');
-      svgEl.style.color = isUp ? 'var(--accent-2)' : 'var(--danger)';
+      const svg = document.getElementById('sparkline-svg');
+      svg.style.color = isUp ? 'var(--accent-2)' : 'var(--danger)';
       document.getElementById('spark-line').setAttribute('d', linePath);
       document.getElementById('spark-area').setAttribute('d', areaPath);
+    }
+
+    async function fetchLivePrices() {
+      const badge = document.getElementById('ticker-mode-badge');
+      try {
+        const ids = CURRENCIES.map(c => c.api).join(',');
+        const url = `https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=${ids}&include_24hr_change=true`;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const btc = data?.bitcoin;
+        if (!btc || typeof btc.usd !== 'number') throw new Error('Invalid price payload');
+
+        btcUsd = btc.usd;
+        btcHigh = Math.max(btcHigh, btcUsd);
+        btcLow = Math.min(btcLow, btcUsd);
+        if (typeof btc.usd_24h_change === 'number') {
+          btcChangePct = btc.usd_24h_change;
+        }
+
+        CURRENCIES.forEach(c => {
+          if (typeof btc[c.api] === 'number') {
+            c.price = btc[c.api];
+            c.rate = btcUsd > 0 ? btc[c.api] / btcUsd : c.rate;
+          }
+        });
+
+        sparkHistory.push(btcUsd);
+        if (sparkHistory.length > 24) sparkHistory.shift();
+
+        liveConnected = true;
+        if (badge) {
+          badge.textContent = 'LIVE API';
+          badge.className = 'badge badge-up mono';
+        }
+        renderTicker();
+        if (essayMode === 'heuristic') renderEssay();
+      } catch (err) {
+        liveConnected = false;
+        if (badge) {
+          badge.textContent = 'HEURISTIC FALLBACK';
+          badge.className = 'badge mono';
+        }
+        manualTick();
+      }
     }
 
     function manualTick() {
@@ -1262,6 +1307,9 @@
       btcHigh = Math.max(btcHigh, btcUsd);
       btcLow = Math.min(btcLow, btcUsd);
       btcChangePct += (delta / btcUsd) * 100;
+      CURRENCIES.forEach(c => {
+        c.price = btcUsd * c.rate;
+      });
       sparkHistory.push(btcUsd);
       if (sparkHistory.length > 24) sparkHistory.shift();
       renderTicker();
@@ -1269,16 +1317,17 @@
     }
 
     function toggleSimulation() {
-      simActive = !simActive;
+      liveFeedActive = !liveFeedActive;
       const btn = document.getElementById('toggle-sim-btn');
-      if (simActive) {
-        btn.textContent = '● Live Sim: ON';
+      if (liveFeedActive) {
+        btn.textContent = '● Live Feed: ON';
         btn.classList.add('btn-accent2');
-        simTimer = setInterval(manualTick, 3500);
+        fetchLivePrices();
+        liveTimer = setInterval(fetchLivePrices, 15000);
       } else {
-        btn.textContent = '○ Live Sim: PAUSED';
+        btn.textContent = '○ Live Feed: PAUSED';
         btn.classList.remove('btn-accent2');
-        clearInterval(simTimer);
+        clearInterval(liveTimer);
       }
     }
 
@@ -1612,7 +1661,8 @@
 
       renderTicker();
       renderEssay();
-      simTimer = setInterval(manualTick, 3500);
+      fetchLivePrices();
+      liveTimer = setInterval(fetchLivePrices, 15000);
     });
   </script>
 </body>
