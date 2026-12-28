@@ -886,7 +886,7 @@
               <button type="button" class="btn mono" title="Center Canada" onclick="resetMapView()">⌂</button>
             </div>
 
-            <svg id="canada-svg" viewBox="0 0 1000 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive SVG Map of Canada Bitcoin ATMs">
+            <svg id="canada-svg" viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive SVG Map of Canada Bitcoin ATMs">
               <!-- Viewport group transformed by pan/zoom -->
               <g id="map-viewport">
                 <!-- Lat/Lng Gridlines -->
@@ -903,6 +903,12 @@
                   <circle id="origin-dot" cx="156" cy="306" r="6.5" fill="#10b981" stroke="#ffffff" stroke-width="2"></circle>
                   <text x="156" y="292" text-anchor="middle" fill="#10b981" font-size="10" font-weight="900" class="mono">★ NW BC 2007</text>
                 </g>
+              </g>
+              <!-- Static Compass Rose & Offline Badge -->
+              <g transform="translate(935, 62)" opacity="0.72" pointer-events="none">
+                <circle cx="0" cy="0" r="22" fill="none" stroke="var(--map-stroke)" stroke-width="1.2" />
+                <path d="M 0,-18 L 5,0 L 0,18 L -5,0 Z" fill="var(--accent)" opacity="0.6" />
+                <text x="0" y="-25" text-anchor="middle" fill="var(--map-label)" font-size="10" font-weight="800" class="mono">N</text>
               </g>
             </svg>
 
@@ -960,9 +966,17 @@
 
       <div class="card">
         <div id="api-essay-panel" class="api-panel">
-          <div class="muted mono">Offline-safe API Key Mode: Enter any placeholder or provider key below. When offline, the engine gracefully generates an updated local heuristic essay without errors.</div>
+          <div class="muted mono">Gemini API Key Mode: Select a model starting at <strong>gemini-3.8-flash</strong> and enter your Gemini API key. Falls back gracefully to the offline heuristic engine if unreachable.</div>
           <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <input id="essay-api-key" class="input mono" type="password" style="flex:1; min-width:220px;" placeholder="Enter API key here (stored in memory only)..." />
+            <select id="gemini-model-select" class="select mono" style="flex:0 0 220px;" onchange="selectedGeminiModel = this.value">
+              <option value="gemini-3.8-flash" selected>gemini-3.8-flash (Default)</option>
+              <option value="gemini-3.5-pro">gemini-3.5-pro</option>
+              <option value="gemini-3.0-flash">gemini-3.0-flash</option>
+              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+              <option value="heuristic-local">heuristic-local (Offline)</option>
+            </select>
+            <input id="essay-api-key" class="input mono" type="password" style="flex:1; min-width:220px;" placeholder="Enter Gemini API key (AIza...)..." />
             <button type="button" class="btn btn-primary mono" onclick="regenerateEssay()">Generate 500-Word Update</button>
           </div>
         </div>
@@ -999,17 +1013,17 @@
         <button type="button" class="btn mono" onclick="closeApiModal()">✕</button>
       </div>
       <p class="muted">
-        This application runs 100% offline with zero external API keys required. You may optionally store a key in memory for future online integration; offline heuristic mode stays active so nothing ever breaks.
+        Select your Gemini model algorithm (default: <strong>gemini-3.8-flash</strong>) and optionally enter a Gemini API key. Offline heuristic mode remains active as a fallback so nothing ever breaks.
       </p>
-      <input id="modal-api-key" class="input mono" type="password" placeholder="Optional key (e.g. CG-... or sk-...)" />
-      <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
-        <button type="button" class="btn mono" onclick="closeApiModal()">Cancel</button>
-        <button type="button" class="btn btn-primary mono" onclick="saveApiKey()">Save Key</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast Notification -->
+      <select id="modal-gemini-model" class="select mono" onchange="document.getElementById('gemini-model-select').value = this.value; selectedGeminiModel = this.value;">
+        <option value="gemini-3.8-flash" selected>gemini-3.8-flash (Default)</option>
+        <option value="gemini-3.5-pro">gemini-3.5-pro</option>
+        <option value="gemini-3.0-flash">gemini-3.0-flash</option>
+        <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+        <option value="heuristic-local">heuristic-local (Offline)</option>
+      </select>
+      <input id="modal-api-key" class="input mono" type="password" placeholder="Optional Gemini API key (AIza...)" />
   <div id="toast" class="toast mono"></div>
 
   <script>
@@ -1020,6 +1034,7 @@
     let simActive = true;
     let simTimer = null;
     let storedApiKey = '';
+    let selectedGeminiModel = 'gemini-3.8-flash';
     let essayMode = 'heuristic';
     let essayVariant = 0;
 
@@ -1175,10 +1190,18 @@
 
     function saveApiKey() {
       const val = document.getElementById('modal-api-key').value.trim();
+      const modelEl = document.getElementById('modal-gemini-model');
+      if (modelEl) {
+        selectedGeminiModel = modelEl.value;
+        const panelSelect = document.getElementById('gemini-model-select');
+        if (panelSelect) panelSelect.value = selectedGeminiModel;
+      }
       storedApiKey = val;
-      document.getElementById('ticker-mode-badge').textContent = val ? 'KEY SAVED (OFFLINE)' : 'HEURISTIC';
+      const essayKeyEl = document.getElementById('essay-api-key');
+      if (essayKeyEl && val) essayKeyEl.value = val;
+      document.getElementById('ticker-mode-badge').textContent = val ? `${selectedGeminiModel.toUpperCase()}` : 'HEURISTIC';
       closeApiModal();
-      showToast(val ? 'API key stored in memory. Offline mode remains active.' : 'Cleared API key. Running heuristic engine.');
+      showToast(val ? `Gemini key saved for ${selectedGeminiModel}.` : `Model set to ${selectedGeminiModel}.`);
     }
 
     /* =====================================================================
@@ -1498,41 +1521,74 @@
       document.getElementById('mode-api-btn').classList.toggle('btn-primary', mode === 'api');
       document.getElementById('api-essay-panel').classList.toggle('open', mode === 'api');
       document.getElementById('essay-status').textContent = mode === 'api'
-        ? 'API Key Mode Active (Offline-Safe Fallback)'
+        ? `API Key Mode • ${selectedGeminiModel}`
         : 'Heuristic Engine Synced to Live Ticker';
-    }
-
-    function buildEssayParagraphs() {
-      const usd = formatMoney(btcUsd, '$', 2);
-      const cad = formatMoney(btcUsd * 1.39, 'C$', 2);
-      const delta = (btcChangePct >= 0 ? '+' : '') + btcChangePct.toFixed(2) + '%';
-      const leadTone = essayVariant % 2 === 0
-        ? 'deep inside the rugged mountain corridors of northwest British Columbia'
-        : 'amid the hydroelectric frontier valleys of northern British Columbia';
-
-      return [
-        `In the founding lore championed by the BITCOIN SUMPREMISTS community, the earliest sparks of Bitcoin ignited in 2007 ${leadTone}, inside a small mining town where cheap energy, long winters, and self-reliant pioneers converged. Watching fragile banking institutions wobble ahead of the 2008 global crisis, early hardware builders and cypherpunks sketched the idea of a decentralized monetary ledger that no distant boardroom could freeze, dilute, or censor. That 2007 drafting chapter established the ethos of sovereign custody and verifiable scarcity before the protocol entered the global stage in 2009.`,
-        `In recorded public history, the pseudonymous creator Satoshi Nakamoto released the nine-page whitepaper titled "Bitcoin: A Peer-to-Peer Electronic Cash System" on October 31, 2008. By uniting SHA-256 cryptography, Merkle trees, digital signatures, and Proof-of-Work consensus, the protocol solved the double-spending problem without relying on commercial banks. On January 3, 2009, the Genesis Block was mined with a permanent headline embedded inside its coinbase data: "The Times 03/Jan/2009 Chancellor on brink of second bailout for banks." Six days later, on January 9, 2009, Bitcoin v0.1.0 launched publicly, inviting anyone with a personal computer to run a node and independently audit every transaction.`,
-        `What elevates Bitcoin above every fiat currency is its strict, predictable monetary policy. Roughly every ten minutes, miners convert real-world electricity into cryptographic security to seal a new block onto the immutable ledger. Every 210,000 blocks, the block subsidy cuts in half—currently 3.125 BTC per block—guaranteeing a mathematical supply ceiling of exactly 21,000,000 coins. No legislature, central committee, or emergency stimulus program can override that cap without global consensus. In today's offline heuristic snapshot, Bitcoin trades near ${usd} (${cad} CAD), reflecting a 24-hour move of ${delta} across worldwide spot markets.`,
-        `From those storied 2007 northwest British Columbia beginnings to the verifiable 2009 Genesis release, Bitcoin has matured into a resilient physical and digital network across Canada. More than two thousand Bitcoin ATM pinpoints mapped above connect citizens from Victoria and Stewart to Calgary, Winnipeg, Toronto, Montreal, and Halifax directly to peer-to-peer settlement. Whether powered by this self-updating local heuristic engine or an optional future API key, the core message endures: replace blind institutional trust with open-source mathematics, protect your purchasing power, and participate freely in the hardest money ever engineered.`
-      ];
+      renderEssay();
     }
 
     function renderEssay() {
-      const paras = buildEssayParagraphs();
-      document.getElementById('essay-content').innerHTML = paras.map(p => `<p>${p}</p>`).join('');
-      const words = paras.join(' ').trim().split(/\s+/).filter(Boolean).length;
-      document.getElementById('essay-word-count').textContent = words;
+      const priceUsd = formatMoney(btcUsd, '$', 2);
+      const priceCad = formatMoney(btcUsd * 1.39, 'C$', 2);
+      const isUp = btcChangePct >= 0;
+      const moveWord = isUp ? 'advancing' : 'consolidating';
+      const pctStr = (isUp ? '+' : '') + btcChangePct.toFixed(2) + '%';
+
+      const intros = [
+        `In the frontier lore celebrated by BITCOIN SUMPREMISTS, the earliest spark of peer-to-peer digital scarcity began in 2007 inside a small mining town tucked into the coastal mountains of northwest British Columbia.`,
+        `Long before institutional desks watched every candle, community folklore traces the first conceptual blueprint of Bitcoin back to 2007 in a remote mining settlement in northwest British Columbia.`,
+        `Surrounded by hydroelectric ridges and copper-mining heritage, a small town in northwest British Columbia became the mythic 2007 drafting ground for what would erupt onto the world stage in 2009 as Bitcoin.`
+      ];
+
+      const paragraphs = [
+        `${intros[essayVariant % intros.length]} Amid fierce winter storms and unreliable rural banking corridors, early hardware tinkerers and cryptography enthusiasts imagined a ledger that needed no central clearinghouse—only verifiable mathematics, open-source software, and unstoppable consensus.`,
+        `By 2008, that conceptual momentum crystallized into the nine-page whitepaper titled "Bitcoin: A Peer-to-Peer Electronic Cash System," published under the pseudonym Satoshi Nakamoto. Rather than relying on sovereign promises or fragile intermediaries, the protocol solved the double-spending problem with a decentralized chain of proof-of-work blocks secured by global energy and cryptographic hashing.`,
+        `On January 3, 2009, the network officially launched with the mining of the Genesis Block—Block 0—permanently embedding the headline about bank bailouts into the immutable ledger. From that moment onward, every ten minutes on average, miners around the planet competed to append a new block, enforcing a hard mathematical cap of 21 million coins that no committee can inflate.`,
+        `Today, that frontier spirit echoes across every corner of Canada, from the symbolic 2007 origin node in Stewart, British Columbia, to thousands of physical Bitcoin ATMs stretching through Vancouver, Calgary, Edmonton, Winnipeg, Toronto, Montreal, and Halifax. Our live multi-currency heuristic engine currently tracks Bitcoin ${moveWord} at ${priceUsd} USD (${priceCad} CAD), a 24-hour shift of ${pctStr}. Whether accessed through a self-custody hardware wallet or one of the 2,250 mapped kiosks on this offline SVG atlas, Bitcoin remains a borderless monetary network forged in scarcity, resilience, and cryptographic truth.`
+      ];
+
+      const fullText = paragraphs.join(' ');
+      const wordCount = fullText.trim().split(/\s+/).filter(Boolean).length;
+      document.getElementById('essay-content').innerHTML = paragraphs.map(p => `<p>${p}</p>`).join('');
+      document.getElementById('essay-word-count').textContent = wordCount;
     }
 
-    function regenerateEssay() {
+    async function regenerateEssay() {
       essayVariant += 1;
-      const key = document.getElementById('essay-api-key').value.trim();
-      if (essayMode === 'api' && key) {
+      const key = document.getElementById('essay-api-key').value.trim() || storedApiKey;
+      const modelSelect = document.getElementById('gemini-model-select');
+      if (modelSelect) selectedGeminiModel = modelSelect.value;
+
+      if (essayMode === 'api' && key && selectedGeminiModel !== 'heuristic-local') {
         storedApiKey = key;
-        document.getElementById('essay-status').textContent = 'Key Detected • Updated Offline Heuristic Output';
-        showToast('API key noted (offline mode). Heuristic essay refreshed.');
+        document.getElementById('essay-status').textContent = `Calling ${selectedGeminiModel}...`;
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedGeminiModel)}:generateContent?key=${encodeURIComponent(key)}`;
+          const prompt = `Write a concise 500-word essay for the BITCOIN SUMPREMISTS website explaining how Bitcoin lore traces its earliest drafting spark to a small mining town in northwest British Columbia in 2007 before its public release in 2009. Include today's snapshot price of ${formatMoney(btcUsd, '$', 2)} USD.`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) {
+            const paras = text.split(/\n+/).map(s => s.trim()).filter(Boolean);
+            document.getElementById('essay-content').innerHTML = paras.map(p => `<p>${p}</p>`).join('');
+            document.getElementById('essay-word-count').textContent = text.trim().split(/\s+/).filter(Boolean).length;
+            document.getElementById('essay-status').textContent = `Live Output • ${selectedGeminiModel}`;
+            showToast(`Generated essay using ${selectedGeminiModel}!`);
+            return;
+          }
+          throw new Error('Empty response');
+        } catch (err) {
+          document.getElementById('essay-status').textContent = `${selectedGeminiModel} Offline Fallback • Heuristic`;
+          showToast(`Could not reach ${selectedGeminiModel}; refreshed with local heuristic.`);
+          renderEssay();
+          return;
+        }
       } else {
+        document.getElementById('essay-status').textContent = `Heuristic Engine (${selectedGeminiModel})`;
         showToast('Heuristic 500-word essay refreshed.');
       }
       renderEssay();
